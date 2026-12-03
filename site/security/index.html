@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security &amp; Build Transparency - calc-rtd</title>
+<meta name="description" content="How calc-rtd releases are built from public source code, what binaries are inside the Windows extension, and how to verify downloads.">
+<meta property="og:title" content="Security &amp; Build Transparency - calc-rtd">
+<meta property="og:description" content="How calc-rtd releases are built from public source code, what binaries are inside the Windows extension, and how to verify downloads.">
+<meta property="og:image" content="https://andreydani.github.io/calc-rtd/logo.png">
+<link rel="icon" href="../logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="bar">
+      <a class="brand" href="../"><img src="../logo.svg" alt="">calc-rtd</a>
+      <nav><a href="../">For LibreOffice Calc</a><a href="../python/">Python</a><a href="https://github.com/andreydani/calc-rtd">GitHub</a><a class="lang" href="../pt-br/security/">Português</a></nav>
+    </div>
+    <div class="hero">
+      <div>
+        <h1>Security &amp; <span>build transparency</span></h1>
+        <p class="lead">Every release is built automatically from public source code by GitHub Actions. Windows packages bundle only the official signed Python runtime and readable Python source files.</p>
+        <div class="cta"><a class="btn primary" href="https://github.com/andreydani/calc-rtd/releases/latest">Latest release &amp; checksums</a><a class="btn ghost" href="https://github.com/andreydani/calc-rtd/blob/main/docs/SECURITY.md">Full security guide</a></div>
+        <small>Free, MIT license. No telemetry, no outbound network connections, no administrator privileges required.</small>
+      </div>
+      <div class="codecard"><pre class="formula"><code># Verify SHA-256 in Windows PowerShell
+Get-FileHash .\calc-rtd-win64.oxt -Algorithm SHA256
+
+# Optional: verify GitHub Actions provenance
+gh attestation verify .\calc-rtd-win64.oxt --owner andreydani</code></pre></div>
+    </div>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <h2>What is inside the Windows extension</h2>
+    <p class="sub">An <code>.oxt</code> file is a standard ZIP archive. You can extract and inspect every file inside it.</p>
+    <ol class="steps">
+      <li><h3>Official signed Python</h3><p><code>calc-rtd-win64.oxt</code> and <code>win32.oxt</code> bundle the unmodified Windows embeddable package from <code>python.org</code>. Every <code>.exe</code>, <code>.dll</code> and <code>.pyd</code> is Authenticode-signed by the Python Software Foundation or Microsoft.</p></li>
+      <li><h3>Readable source code</h3><p><code>calc_rtd</code>, <code>calc_rtd_bridge</code> and <code>comtypes</code> are included as plain-text <code>.py</code> files in <code>bridge/site/</code>. No custom compiled executable or packer is shipped.</p></li>
+      <li><h3>Automated CI checks</h3><p>GitHub Actions verifies the pinned SHA-256 hashes of upstream files, asserts that every bundled binary has a valid PSF or Microsoft signature, and publishes <code>SHA256SUMS.txt</code> plus SLSA provenance attestations.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="alt">
+  <div class="wrap cols">
+    <div>
+      <h2>What the bridge does</h2>
+      <ul class="notes">
+        <li><b>Localhost only.</b> Listens on <code>127.0.0.1</code> only and requires a random per-user token stored in <code>%APPDATA%\calc-rtd\token</code>.</li>
+        <li><b>No elevation.</b> Runs as your normal user account (never use "Run as administrator").</li>
+        <li><b>On demand.</b> Starts when Calc evaluates <code>=RTD(...)</code> and exits automatically about a minute after LibreOffice closes.</li>
+        <li><b>No telemetry.</b> Makes no outbound internet connections. Diagnostics go only to local <code>%APPDATA%\calc-rtd\bridge.log</code>.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Zero-runtime alternative &amp; false positives</h2>
+      <ul class="notes">
+        <li><b>Prefer your own Python?</b> Download <code>calc-rtd.oxt</code> (~11 KB, no bundled runtime or binaries at all) from the <a href="https://github.com/andreydani/calc-rtd/releases/latest">releases page</a> and install the bridge with <code>pip install calc-rtd</code>.</li>
+        <li><b>Never disable Windows security.</b> Do not permanently turn off Microsoft Defender or Smart App Control to run calc-rtd.</li>
+        <li><b>Report a false positive.</b> First verify the file's SHA-256 hash against <code>SHA256SUMS.txt</code>, then <a href="https://github.com/andreydani/calc-rtd/issues">open an issue</a> with your antivirus name and exact detection label so it can be submitted to the vendor's lab.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p><a href="https://github.com/andreydani/calc-rtd">Source code</a> &middot; <a href="https://github.com/andreydani/calc-rtd/issues">Report a problem</a> &middot; <a href="https://github.com/andreydani/calc-rtd/blob/main/docs/SECURITY.md">Security notes</a> &middot; <a href="https://github.com/andreydani/calc-rtd/blob/main/docs/TECHNICAL.md">Technical notes</a></p>
+    <p>calc-rtd is an independent open-source project (MIT license), not affiliated with or endorsed by Microsoft or The Document Foundation. Microsoft and Excel are trademarks of the Microsoft group of companies; LibreOffice is a trademark of The Document Foundation.</p>
+  </div>
+</footer>
+</body>
+</html>
