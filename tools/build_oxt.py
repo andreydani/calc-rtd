@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "extension" / "src"
 OUTPUT = ROOT / "dist" / "calc-rtd.oxt"
+FIXED_ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 
 INTERFACE_NAME = "com.github.calcrtd.XCalcRtd"
 INTERFACE = {
@@ -110,11 +111,30 @@ def build_rdb(entities):
     return bytes(blob)
 
 
+def _write_bytes(archive: zipfile.ZipFile, arcname: str, data: bytes, executable: bool = False):
+    """Write an entry with a fixed timestamp and permissions for deterministic builds."""
+    info = zipfile.ZipInfo(arcname, date_time=FIXED_ZIP_TIME)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = (0o755 if executable else 0o644) << 16
+    archive.writestr(info, data)
+
+
+def _write_file(archive: zipfile.ZipFile, path: Path, arcname: str):
+    executable = path.suffix.lower() in (".exe", ".dll", ".pyd")
+    _write_bytes(archive, arcname, path.read_bytes(), executable=executable)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--bridge-exe", type=Path,
-                        help="standalone bridge executable to bundle (bridge/calc-rtd-bridge.exe); "
-                             "the extension then needs no Python installation")
+    bridge_group = parser.add_mutually_exclusive_group()
+    bridge_group.add_argument(
+        "--bridge-dir", type=Path,
+        help="directory containing the bundled bridge runtime (added under bridge/); "
+             "the extension then needs no separate Python installation")
+    bridge_group.add_argument(
+        "--bridge-exe", type=Path,
+        help="standalone bridge executable to bundle (bridge/calc-rtd-bridge.exe); "
+             "legacy alternative to --bridge-dir")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--print-version", action="store_true", help="print the project version and exit")
     args = parser.parse_args(argv)
@@ -126,19 +146,32 @@ def main(argv=None):
     rdb = build_rdb({INTERFACE_NAME: INTERFACE})
     files = sorted(p for p in SOURCE.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
     with zipfile.ZipFile(args.output, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("XCalcRtd.rdb", rdb)
+        _write_bytes(archive, "XCalcRtd.rdb", rdb)
         for path in files:
             name = path.relative_to(SOURCE).as_posix()
             if name == "description.xml":
                 text = path.read_text(encoding="utf-8").replace("@VERSION@", project_version())
-                archive.writestr(name, text)
+                _write_bytes(archive, name, text.encode("utf-8"))
             else:
-                archive.write(path, name)
-        archive.write(ROOT / "LICENSE", "LICENSE.txt")
-        if args.bridge_exe:
-            archive.write(args.bridge_exe, "bridge/calc-rtd-bridge.exe")
+                _write_file(archive, path, name)
+        _write_file(archive, ROOT / "LICENSE", "LICENSE.txt")
+        if args.bridge_dir:
+            bridge_files = sorted(
+                p for p in args.bridge_dir.rglob("*")
+                if p.is_file() and "__pycache__" not in p.parts and p.suffix.lower() != ".pyc"
+            )
+            for path in bridge_files:
+                arcname = "bridge/" + path.relative_to(args.bridge_dir).as_posix()
+                _write_file(archive, path, arcname)
+        elif args.bridge_exe:
+            _write_file(archive, args.bridge_exe, "bridge/calc-rtd-bridge.exe")
+    bundled_note = ""
+    if args.bridge_dir:
+        bundled_note = ", with bundled bridge runtime"
+    elif args.bridge_exe:
+        bundled_note = ", with bundled bridge"
     print("wrote %s, version %s (%d bytes%s)" % (args.output, project_version(), args.output.stat().st_size,
-                                     ", with bundled bridge" if args.bridge_exe else ""))
+                                                bundled_note))
     return 0
 
 

@@ -244,3 +244,30 @@ def test_rdb_layout():
     assert rdb[name_offset:name_offset + 4] == b"com\0"
     for needle in (b"XCalcRtd\0", b"com.sun.star.sheet.XVolatileResult", b"[]any"):
         assert needle in rdb
+
+
+def test_build_oxt_deterministic_and_bridge_dir(tmp_path):
+    import zipfile
+
+    spec = importlib.util.spec_from_file_location("build_oxt", ROOT / "tools" / "build_oxt.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    bridge_dir = tmp_path / "stage"
+    (bridge_dir / "site" / "__pycache__").mkdir(parents=True)
+    (bridge_dir / "python.exe").write_bytes(b"MZ")
+    (bridge_dir / "site" / "mod.py").write_text("x = 1\n", encoding="utf-8")
+    (bridge_dir / "site" / "__pycache__" / "mod.cpython-312.pyc").write_bytes(b"pyc")
+
+    first = tmp_path / "first.oxt"
+    second = tmp_path / "second.oxt"
+    assert module.main(["--bridge-dir", str(bridge_dir), "--output", str(first)]) == 0
+    assert module.main(["--bridge-dir", str(bridge_dir), "--output", str(second)]) == 0
+    assert first.read_bytes() == second.read_bytes()
+
+    with zipfile.ZipFile(first) as archive:
+        names = set(archive.namelist())
+        assert "bridge/python.exe" in names
+        assert "bridge/site/mod.py" in names
+        assert not any("__pycache__" in n or n.endswith(".pyc") for n in names)
+        assert all(info.date_time == (1980, 1, 1, 0, 0, 0) for info in archive.infolist())

@@ -58,6 +58,7 @@ jobs:
 
   libreoffice-windows:
     name: End to end with LibreOffice on Windows
+    needs: [bundle]
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -66,11 +67,11 @@ jobs:
         with:
           python-version: "3.12"
           architecture: x64
-      - run: python -m pip install . pyinstaller
-      - name: Build the win64 extension with the bundled bridge
-        run: |
-          pyinstaller --onefile --console --name calc-rtd-bridge tools/bridge_entry.py
-          python tools/build_oxt.py --bridge-exe dist/calc-rtd-bridge.exe --output oxt/calc-rtd-win64.oxt
+      - run: python -m pip install .
+      - uses: actions/download-artifact@v4
+        with:
+          name: oxt-win64
+          path: oxt
       - name: Install LibreOffice
         shell: pwsh
         run: |
@@ -127,34 +128,84 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, label: win64 }
-          - { arch: x86, label: win32 }
+          - arch: x64
+            label: win64
+            py_url: https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip
+            py_sha256: 4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3
+          - arch: x86
+            label: win32
+            py_url: https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-win32.zip
+            py_sha256: 084b9eb24cb848605c895d05b738fbc2572efc8b4c18c415a824065864a2b853
+    env:
+      COMTYPES_VERSION: "1.5.0"
+      COMTYPES_WHEEL: comtypes-1.5.0-py3-none-any.whl
+      COMTYPES_SHA256: c648ed3b243b1eb3b7cb893a873d1b35104ca1c8922061f4b1efafeb255bacb5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           architecture: ${{ matrix.arch }}
-      - run: python -m pip install . pyinstaller
-      - name: Build standalone bridge
-        run: pyinstaller --onefile --console --name calc-rtd-bridge tools/bridge_entry.py
-      - name: Smoke test the executable
+      - name: Stage official PSF-signed embeddable Python runtime
+        shell: pwsh
         run: |
-          dist\calc-rtd-bridge.exe --version
-          dist\calc-rtd-bridge.exe -v monitor --progid calcrtd.sim --topics counter 0.2 --seconds 2
-      - name: Test the executable against a real RTD server
+          Invoke-WebRequest -Uri "${{ matrix.py_url }}" -OutFile "python-embed.zip"
+          $actual = (Get-FileHash "python-embed.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne "${{ matrix.py_sha256 }}") {
+            throw "Python embeddable ZIP SHA-256 mismatch: expected ${{ matrix.py_sha256 }}, got $actual"
+          }
+          Expand-Archive -Path "python-embed.zip" -DestinationPath "stage\bridge"
+      - name: Stage pure-Python bridge packages
+        shell: pwsh
+        run: |
+          python -m pip download --no-deps --only-binary=:all: --dest wheelhouse "comtypes==$env:COMTYPES_VERSION"
+          $wheel = Join-Path "wheelhouse" $env:COMTYPES_WHEEL
+          $actual = (Get-FileHash $wheel -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $env:COMTYPES_SHA256) {
+            throw "comtypes wheel SHA-256 mismatch: expected $env:COMTYPES_SHA256, got $actual"
+          }
+          python -m zipfile -e $wheel "stage\bridge\site"
+          Copy-Item -Recurse "src\calc_rtd" "stage\bridge\site\calc_rtd"
+          Copy-Item -Recurse "src\calc_rtd_bridge" "stage\bridge\site\calc_rtd_bridge"
+          Set-Content -Path "stage\bridge\python312._pth" -Value @("python312.zip", ".", "site") -Encoding ASCII
+      - name: Verify all bundled PE binaries are Authenticode-signed
+        shell: pwsh
+        run: |
+          $peFiles = Get-ChildItem -Path "stage\bridge" -Recurse -File |
+            Where-Object { $_.Extension -in ".exe", ".dll", ".pyd" }
+          if ($peFiles.Count -eq 0) {
+            throw "No PE binaries found in stage\bridge"
+          }
+          $bad = @()
+          foreach ($file in $peFiles) {
+            $sig = Get-AuthenticodeSignature $file.FullName
+            $subject = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { "" }
+            $trusted = $subject -match "Python Software Foundation|Microsoft Corporation"
+            if ($sig.Status -ne "Valid" -or -not $trusted) {
+              $bad += "$($file.FullName): status=$($sig.Status) subject=$subject"
+            }
+          }
+          if ($bad.Count -gt 0) {
+            throw "Unsigned or untrusted PE binaries found:`n$($bad -join "`n")"
+          }
+          Write-Host "Verified $($peFiles.Count) PE binaries - all validly signed by PSF or Microsoft."
+      - name: Smoke test the bundled bridge
+        run: |
+          stage\bridge\python.exe -B -m calc_rtd_bridge --version
+          stage\bridge\python.exe -B -m calc_rtd_bridge -v monitor --progid calcrtd.sim --topics counter 0.2 --seconds 2
+      - name: Test the bundled bridge against a real RTD server
         shell: pwsh
         run: |
           ./samples/rtd-server/build.ps1 -Arch ${{ matrix.arch }}
-          dist\calc-rtd-bridge.exe -v monitor "=RTD(CalcRtd.Sample;;counter)" "=RTD(CalcRtd.Sample;;echo;hello)" --seconds 3
+          stage\bridge\python.exe -B -m calc_rtd_bridge -v monitor "=RTD(CalcRtd.Sample;;counter)" "=RTD(CalcRtd.Sample;;echo;hello)" --seconds 3
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Repeat: a crash at process exit would show up as a non-zero exit code only now and then.
           foreach ($attempt in 1..6) {
-            dist\calc-rtd-bridge.exe monitor "=RTD(CalcRtd.Sample;;counter)" --seconds 1.5 | Out-Null
+            stage\bridge\python.exe -B -m calc_rtd_bridge monitor "=RTD(CalcRtd.Sample;;counter)" --seconds 1.5 | Out-Null
             if ($LASTEXITCODE -ne 0) { Write-Error "attempt $attempt exited with $LASTEXITCODE"; exit 1 }
           }
       - name: Build extension
-        run: python tools/build_oxt.py --bridge-exe dist/calc-rtd-bridge.exe --output oxt/calc-rtd-${{ matrix.label }}.oxt
+        run: python tools/build_oxt.py --bridge-dir stage/bridge --output oxt/calc-rtd-${{ matrix.label }}.oxt
       - uses: actions/upload-artifact@v4
         with:
           name: oxt-${{ matrix.label }}
@@ -167,12 +218,23 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: oxt-*
           path: oxt
           merge-multiple: true
+      - name: Generate SHA-256 checksums
+        run: |
+          cd oxt
+          sha256sum calc-rtd.oxt calc-rtd-win64.oxt calc-rtd-win32.oxt > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: oxt/*.oxt
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -180,7 +242,7 @@ jobs:
           # The release may already exist when the tag was created from the GitHub web page.
           gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
             || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" oxt/*.oxt --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$GITHUB_REF_NAME" oxt/*.oxt oxt/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
 
   pypi:
     name: Publish to PyPI

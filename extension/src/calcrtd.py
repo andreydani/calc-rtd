@@ -8,9 +8,10 @@ update into the matching result object; Calc then recalculates the cells.
 Standard library only - it runs on the Python bundled with LibreOffice.
 
 If the bridge is not running the extension starts it, hidden, trying in order:
-the command in CALC_RTD_BRIDGE_CMD, the executable bundled with the extension
-(bridge/calc-rtd-bridge.exe) and ``calc-rtd-bridge`` found on PATH.  What it
-tried, and whatever the bridge prints, goes to bridge.log next to the token.
+the command in CALC_RTD_BRIDGE_CMD, the bridge runtime bundled with the
+extension (bridge/python.exe or bridge/calc-rtd-bridge.exe) and
+``calc-rtd-bridge`` found on PATH.  What it tried, and whatever the bridge
+prints, goes to bridge.log next to the token.
 
 Environment variables (optional):
     CALC_RTD_HOST / CALC_RTD_PORT   where the bridge listens (127.0.0.1:47365)
@@ -141,8 +142,12 @@ def _bridge_command():
     if custom:
         return shlex.split(custom, posix=(os.name != "nt"))
     here = os.path.dirname(os.path.abspath(globals().get("__file__", "")))
-    bundled = os.path.join(here, "bridge", "calc-rtd-bridge.exe")
-    program = bundled if os.path.isfile(bundled) else shutil.which("calc-rtd-bridge")
+    bundled_python = os.path.join(here, "bridge", "python.exe")
+    if os.path.isfile(bundled_python):
+        return [bundled_python, "-B", "-m", "calc_rtd_bridge",
+                "serve", "--port", str(PORT), "--idle-exit", IDLE_EXIT_SECONDS]
+    bundled_exe = os.path.join(here, "bridge", "calc-rtd-bridge.exe")
+    program = bundled_exe if os.path.isfile(bundled_exe) else shutil.which("calc-rtd-bridge")
     if not program:
         return None
     return [program, "serve", "--port", str(PORT), "--idle-exit", IDLE_EXIT_SECONDS]

@@ -30,8 +30,9 @@ can be a client of the bridge.
 ## Running the bridge yourself
 
 The extension starts the bridge on demand, trying in order: the command in
-`CALC_RTD_BRIDGE_CMD`, the executable bundled with the extension, and `calc-rtd-bridge` found
-on `PATH`. To see its log, start it before LibreOffice:
+`CALC_RTD_BRIDGE_CMD`, the bundled bridge runtime inside the extension (`bridge/python.exe` or
+legacy `bridge/calc-rtd-bridge.exe`), and `calc-rtd-bridge` found on `PATH`. To see its log,
+start it before LibreOffice:
 
 ```bat
 calc-rtd-bridge -v serve
@@ -58,7 +59,8 @@ Updates are delivered at most every `--throttle` milliseconds (default 500; Exce
 
 The bridge listens on `127.0.0.1` only and requires a random token stored in a file that only
 your user account can read (`%APPDATA%\calc-rtd\token`). Programs running under your own
-account can still read it; the token keeps other accounts on the machine out.
+account can still read it; the token keeps other accounts on the machine out. For build
+transparency, release checksums and attestation verification, see [SECURITY.md](SECURITY.md).
 
 ## Checking an RTD server without LibreOffice
 

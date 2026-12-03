@@ -127,3 +127,24 @@ def test_offline_then_recovers(tmp_path, monkeypatch):
     cell = Listener()
     addin.CalcRtd(None).rtd("calcrtd.sim", "", ("clock",)).addResultListener(cell)
     assert wait_for(lambda: addin.OFFLINE in cell.values)
+
+
+def test_bridge_command_prefers_bundled_python(tmp_path, monkeypatch):
+    monkeypatch.delenv("CALC_RTD_AUTOSTART", raising=False)
+    monkeypatch.delenv("CALC_RTD_BRIDGE_CMD", raising=False)
+    addin = load_addin(monkeypatch)
+    monkeypatch.setattr(addin, "__file__", str(tmp_path / "calcrtd.py"))
+    bridge_dir = tmp_path / "bridge"
+    bridge_dir.mkdir()
+    py = bridge_dir / "python.exe"
+    exe = bridge_dir / "calc-rtd-bridge.exe"
+    py.write_bytes(b"")
+    exe.write_bytes(b"")
+
+    cmd = addin._bridge_command()
+    assert cmd[:4] == [str(py), "-B", "-m", "calc_rtd_bridge"]
+    assert cmd[4] == "serve"
+
+    py.unlink()
+    legacy_cmd = addin._bridge_command()
+    assert legacy_cmd[:2] == [str(exe), "serve"]

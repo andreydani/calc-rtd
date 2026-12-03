@@ -57,13 +57,13 @@ More built-in test formulas:
 | Cell shows | Meaning |
 |---|---|
 | `#N/A` | Waiting for the first value, as in Excel. The very first start takes a few seconds. |
-| `#RTD: bridge offline` | The helper program could not be started or reached. Check that your antivirus did not block `calc-rtd-bridge.exe`. |
-| `#RTD: bridge not found` | Only with `calc-rtd.oxt` (no executable inside): `calc-rtd-bridge` was not found. Install it with `pip install calc-rtd` and restart LibreOffice. |
+| `#RTD: bridge offline` | The helper program could not be started or reached. Check `%APPDATA%\calc-rtd\bridge.log` (or whether your antivirus blocked the bundled bridge). |
+| `#RTD: bridge not found` | Only with `calc-rtd.oxt` (no bundled runtime): `calc-rtd-bridge` was not found. Install it with `pip install calc-rtd` and restart LibreOffice. |
+| `#RTD: ...` | A message from the RTD server or about it, for example an unknown ProgID. |
+| `#NAME?` | The extension is not installed, or the formula was copied from Excel (see below). |
 
 When the helper program does not start, `%APPDATA%\calc-rtd\bridge.log` says what was tried and
 what went wrong.
-| `#RTD: ...` | A message from the RTD server or about it, for example an unknown ProgID. |
-| `#NAME?` | The extension is not installed, or the formula was copied from Excel (see below). |
 
 ## Good to know
 
@@ -74,11 +74,14 @@ what went wrong.
   work as `.ods`.
 - **Do not use "Run as administrator".** Start LibreOffice the normal way, like the program
   that feeds your RTD server. Otherwise the server fails with "Class not registered".
-- **Security warnings.** The extension includes a small helper program
-  (`calc-rtd-bridge.exe`) that is not code-signed, so Windows SmartScreen or your antivirus
-  may warn about it. It is built from this repository by GitHub Actions. If you prefer not to
-  run it, install `calc-rtd.oxt` (no executable inside) together with Python 3.9+ and
-  `pip install calc-rtd`.
+- **Security & verification.** `calc-rtd-win64.oxt` and `calc-rtd-win32.oxt` are built
+  automatically by GitHub Actions and bundle the official Python Windows embeddable runtime
+  (signed by the Python Software Foundation and Microsoft) together with plain-text `.py`
+  source files—no custom unsigned executable is shipped. You can verify any download against
+  `SHA256SUMS.txt` on the release page (`Get-FileHash .\calc-rtd-win64.oxt -Algorithm SHA256`)
+  or with `gh attestation verify`. If you prefer to use your own Python installation, install
+  `calc-rtd.oxt` (no bundled runtime) together with Python 3.9+ and `pip install calc-rtd`.
+  See [docs/SECURITY.md](docs/SECURITY.md) for details and how to report a false positive.
 - **Windows only.** RTD servers are a Windows technology. On Linux and macOS only the
   `calcrtd.sim` test formulas work.
 - **Your vendor's rules still apply.** Some vendors tie their RTD server to Excel or restrict
@@ -92,7 +95,8 @@ the part Excel normally plays, passing every update to Calc. The bridge only acc
 connections from your own user account on your own computer, and it closes about a minute
 after LibreOffice does.
 
-Details, diagnostics and development notes are in [docs/TECHNICAL.md](docs/TECHNICAL.md), and
+Details, diagnostics and development notes are in [docs/TECHNICAL.md](docs/TECHNICAL.md),
+build transparency and checksum verification in [docs/SECURITY.md](docs/SECURITY.md), and
 the version history in [CHANGELOG.md](CHANGELOG.md). Problems and questions:
 [open an issue](https://github.com/andreydani/calc-rtd/issues).
 

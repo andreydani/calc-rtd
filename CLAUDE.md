@@ -12,7 +12,7 @@ diagnostics are in `docs/TECHNICAL.md`; the Python API is documented in `docs/PY
 | `src/calc_rtd/com_driver.py` | The only Windows/COM code (comtypes). Plays Excel's side of `IRtdServer`. |
 | `src/calc_rtd_bridge/` | Process the Calc extension talks to: localhost socket, per-user token, CLI (`serve`, `monitor`, `watch`). Built on `calc_rtd`. |
 | `extension/src/` | The LibreOffice add-in (`calcrtd.py`, standard library only), its manifest, description and config. |
-| `tools/build_oxt.py` | Builds the `.oxt`; writes the UNO type library (`.rdb`) itself, no LibreOffice SDK needed. `--bridge-exe` bundles the standalone bridge. |
+| `tools/build_oxt.py` | Builds the `.oxt` deterministically; writes the UNO type library (`.rdb`) itself, no LibreOffice SDK needed. `--bridge-dir` bundles the official embeddable Python bridge runtime. |
 | `samples/rtd-server/` | Minimal RTD server in C# (ProgID `CalcRtd.Sample`) used by the Windows CI. |
 | `examples/` | Runnable scripts for the Python guide; `tests/test_examples.py` runs them. |
 | `site/` | Static website (English and `pt-br/`), deployed by `.github/workflows/pages.yml`. |
@@ -34,9 +34,10 @@ End to end against LibreOffice (Linux, needs `python3-uno` and the extension ins
 - **Version** lives only in `src/calc_rtd/__init__.py`. The package metadata and the
   extension's `description.xml` (`@VERSION@`) are derived from it.
 - **Releases**: bump the version and `CHANGELOG.md` in a PR. After merging, the maintainer
-  creates a GitHub release with tag `vX.Y.Z`; `ci.yml` then attaches the three `.oxt` files and
-  publishes to PyPI (trusted publishing, environment `pypi`). The workflow refuses a tag that
-  does not match the version. A PyPI version can never be replaced.
+  creates a GitHub release with tag `vX.Y.Z`; `ci.yml` then attaches the three `.oxt` files,
+  `SHA256SUMS.txt`, SLSA build provenance attestations (`actions/attest`), and publishes to PyPI
+  (trusted publishing, environment `pypi`). The workflow refuses a tag that does not match the
+  version. A PyPI version can never be replaced.
 - **Work on a branch and open a PR**; CI must be green before merging.
 - **Language**: code, comments, docs and commit messages in English. The website and the
   extension's display strings also have Portuguese versions: keep both in step.
